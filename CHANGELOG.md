@@ -2,15 +2,24 @@
 
 ### 📊 当前状态
 
-- Skillhub & Clawhub 双平台下载突破 **10000!**
-- SkillHub TRACE 评分 4.7（优秀）
-- ClawHub 搜 WorkBuddy 排第一
+- Skillhub & Clawhub 双平台下载近 3**0000!**
+- SkillHub TRACE 评分 4.8（优秀）
 
 ### ⭐ 支持
 
-如果这个看板帮你看清了 WorkBuddy 的用量，欢迎去 GitHub 点个 Star 支持独立开发 🙏
+如果这个看板对你有帮助，欢迎去 GitHub 点个 Star 支持独立开发 🙏
 
-👉 https://github.com/clancy-feng/workbuddy-usage-status
+👉 <https://github.com/clancy-feng/workbuddy-usage-status>
+
+## [1.7.0] - 2026-12-14
+
+### 功能更新
+
+- 只看图不知从何下手？现在有文字报告了！每次使用时除html文件外，还会在对话中输出文字版使用总结并记录为md，文件说明详见data-guide.md。
+
+### 修复
+
+- 修复了最近随Workbuddy更新出现的Token统计失效问题。
 
 ## [1.6.5] - 2026-11-11
 

@@ -544,6 +544,7 @@ for i, fp in enumerate(files):
 ARCHIVE_DIR = os.path.join(HOME, "usage-archive")
 archive_existed = False
 archived_only = []
+archive_stat = {"total": 0, "cleaned": 0}  # 报告数据：归档合并条数、其中 trace 被清理条数
 if args.no_archive:
     print("[2.7.5] 归档已禁用（--no-archive）", flush=True)
 else:
@@ -650,6 +651,7 @@ else:
         with open(asj + ".tmp", "w", encoding="utf-8") as fh:
             json.dump(merged_sess, fh, ensure_ascii=False)
         os.replace(asj + ".tmp", asj)
+        archive_stat = {"total": len(arch_recs), "cleaned": len(archived_only)}
         print(f"[2.7.5] 归档合并：原归档 {len(arch_recs) - len(new_from_live)} + 本次新增 {len(new_from_live)} = 合计 {len(arch_recs)} 条"
               f"（其中 {len(archived_only)} 条的 trace 已被清理，靠归档保留）", flush=True)
     except Exception as e:
@@ -666,6 +668,12 @@ pc_day = {}          # {日期: credit}
 pc_sess = {}         # {会话ID: credit}
 pc_model = {}        # {模型: credit}
 pc_calls = 0         # 解析到 credit 的调用条数
+# 逐次调用的 token：trace 缺失时用它补齐当日 token，来源与 credit 同为会话文件逐次明细
+pc_token_day = {}    # {日期: total_tokens}
+pc_in_day = {}       # {日期: 非缓存输入}
+pc_out_day = {}      # {日期: 输出}
+pc_cached_day = {}   # {日期: 缓存输入}
+pc_model_token = {}  # {(日期, 模型): total_tokens}，用于补齐 by_model
 # 逐次调用明细，作为费率拟合与单次提问榜的统一数据源：
 # (日期, 月份, 小时, 模型, 会话, 提问ID, 工作区, 非缓存输入, 缓存输入, 输出, 积分)
 pc_list = []
@@ -705,8 +713,9 @@ if os.path.isdir(proj_dir):
                                         _pr2 = int(ru2.get("prompt_tokens") or 0)
                                         _ca2 = int(ru2.get("prompt_cache_hit_tokens") or 0)
                                         _ou2 = int(ru2.get("completion_tokens") or 0)
+                                        _tk2 = int(ru2.get("total_tokens") or (_pr2 + _ou2))
                                     except Exception:
-                                        _pr2 = _ca2 = _ou2 = 0
+                                        _pr2 = _ca2 = _ou2 = _tk2 = 0
                                     m2 = pd2.get("model") or pd2.get("requestModelId") or "unknown"
                                     _d2, _mo2, _h2 = "", "", -1
                                     if _ts2:
@@ -722,6 +731,12 @@ if os.path.isdir(proj_dir):
                                     pc_model[m2] = pc_model.get(m2, 0.0) + c2
                                     if _d2:
                                         pc_day[_d2] = pc_day.get(_d2, 0.0) + c2
+                                        if _tk2:
+                                            pc_token_day[_d2] = pc_token_day.get(_d2, 0) + _tk2
+                                            pc_in_day[_d2] = pc_in_day.get(_d2, 0) + (_pr2 - _ca2 if _pr2 > _ca2 else 0)
+                                            pc_out_day[_d2] = pc_out_day.get(_d2, 0) + _ou2
+                                            pc_cached_day[_d2] = pc_cached_day.get(_d2, 0) + _ca2
+                                            pc_model_token[(_d2, m2)] = pc_model_token.get((_d2, m2), 0) + _tk2
                                     pc_list.append((_d2, _mo2, _h2, m2, sid,
                                                     (pd2.get("conversationRequestId") or ""),
                                                     (o2.get("cwd") or ""),
@@ -1052,7 +1067,7 @@ for mb in by_model.values():
     mb["efficiency_tok_per_sec"] = eff
     mb["thinking_sec"] = round(mb["thinking_sec"], 1)
     model_list.append(mb)
-model_list.sort(key=lambda x: x["tokens"], reverse=True)
+# 排序放在 token 补齐之后统一进行（见下方补齐段），避免补齐的 token 未参与排序
 
 sess_list = []
 for sb in by_session.values():
@@ -1170,6 +1185,60 @@ if not args.no_archive:
         if restored_days or corrected_days:
             day_list[:] = [by_day[k] for k in sorted(by_day.keys())]
             print(f"  每日覆盖层应用：恢复 {len(restored_days)} 天、修正 {len(corrected_days)} 天", flush=True)
+
+# ---------- 会话文件 token 为逐次调用全集 ----------
+# 会话文件记录每一次模型调用，是当日 token 的完整来源；trace 只是其中的子集。
+# 因此当日有逐次明细（pc 为真）时，token 一律取会话文件逐次累加值，并在 by_model 扣掉该日 trace 已计入的部分，
+# 避免同一批调用被 trace 与会话文件重复统计。当日无逐次明细时保留 trace 值。
+token_filled_days = []
+for _d, _tk in pc_token_day.items():
+    _row = by_day.get(_d)
+    if _row is None or not _row.get("pc"):
+        continue
+    if _tk <= 0:
+        continue
+    # 扣掉该日 trace 在 by_model 的 token 贡献，随后统一按会话文件明细归并
+    for (_dk, _mname), _dtok in day_model_tokens.items():
+        if _dk != _d or _dtok <= 0:
+            continue
+        _mb0 = by_model.get(_mname)
+        if _mb0 is not None:
+            _mb0["tokens"] -= _dtok
+    _row["tokens"] = _tk
+    _row["input"] = pc_in_day.get(_d, 0)
+    _row["output"] = pc_out_day.get(_d, 0)
+    _row["cached"] = pc_cached_day.get(_d, 0)
+    token_filled_days.append(_d)
+    # 同一批 token 按模型归并进 by_model，使模型分布表与总量同口径
+    for (_md, _mname), _mtok in pc_model_token.items():
+        if _md != _d or _mtok <= 0:
+            continue
+        _mb = by_model.setdefault(
+            _mname,
+            {"model": _mname, "requests": 0, "tokens": 0, "input": 0,
+             "output": 0, "calls": 0, "thinking_sec": 0.0, "errors": 0},
+        )
+        _mb["tokens"] += _mtok
+if token_filled_days:
+    day_list[:] = [by_day[k] for k in sorted(by_day.keys())]
+    # 补齐可能新增模型，从 by_model 整体重建 model_list 并重算效率、重新排序
+    model_list[:] = []
+    for _mb in by_model.values():
+        _eff = round(_mb["output"] / _mb["thinking_sec"], 1) if _mb["thinking_sec"] else 0.0
+        _mb["efficiency_tok_per_sec"] = _eff
+        _mb["thinking_sec"] = round(_mb["thinking_sec"], 1)
+        model_list.append(_mb)
+    # 覆盖层从归档快照恢复的 token 没有模型级归属，单列一条使模型表合计与总量一致
+    _attributed = sum(_mb["tokens"] for _mb in by_model.values())
+    _unattributed = sum(_b.get("tokens", 0) for _b in day_list) - _attributed
+    if _unattributed > 0:
+        model_list.append({
+            "model": "未归属（归档恢复）", "requests": 0, "tokens": _unattributed,
+            "input": 0, "output": 0, "calls": 0, "thinking_sec": 0.0,
+            "errors": 0, "efficiency_tok_per_sec": 0.0,
+        })
+    model_list.sort(key=lambda x: x["tokens"], reverse=True)
+    print(f"  token 补齐：从会话文件逐次明细补入 {len(token_filled_days)} 天的 token", flush=True)
 _valid_days = [k for k in by_day if re.match(r"^\d{4}-\d{2}-\d{2}$", k)]
 
 
@@ -1359,10 +1428,11 @@ for d in top_days:
         "top_error_msg": (err_by_day.get(d).most_common(1)[0][0] if err_by_day.get(d) else ""),
     })
 
-total_tokens = sum(r["tokens"] for r in requests)
-total_input = sum(r["input"] for r in requests)
-total_output = sum(r["output"] for r in requests)
-total_cached = sum(r["cached"] for r in requests)
+# 总量按逐日汇总求和，使 trace 补齐日期的 token 也计入总量
+total_tokens = sum(b.get("tokens", 0) for b in day_list)
+total_input = sum(b.get("input", 0) for b in day_list)
+total_output = sum(b.get("output", 0) for b in day_list)
+total_cached = sum(b.get("cached", 0) for b in day_list)
 total_thinking = round(sum(r["thinking_sec"] for r in requests), 1)
 total_credit = round(sum(b["credit"] for b in day_list), 2)
 total_errors = sum(r["errors"] for r in requests)
@@ -1395,7 +1465,7 @@ error_detail = {
 }
 
 summary = {
-    "version": "1.6.5",
+    "version": "1.7.0",
     "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
     "credit_source": credit_source,
     "credit_note": credit_note,
@@ -1517,7 +1587,32 @@ if _orphan_credit > 0.5:
     })
 out["warnings"] = warnings
 
-
+# ---------- 报告数据块：供报告脚本只读本 JSON 生成文字总结 ----------
+# 归档统计在上方 [2.7.5] 段计算；上一次汇总快照必须在覆盖本文件前读取。
+_prev = None
+if os.path.exists(OUT_JSON):
+    try:
+        with open(OUT_JSON, "r", encoding="utf-8") as _f:
+            _old = json.load(_f)
+        _os = _old.get("summary") or {}
+        _ow = next((w for w in (_old.get("warnings") or []) if w.get("type") == "credit_only_days"), None)
+        _prev = {
+            "generated_at": _os.get("generated_at"),
+            "version": _os.get("version"),
+            "total_requests": _os.get("total_requests"),
+            "total_sessions": _os.get("total_sessions"),
+            "total_tokens": _os.get("total_tokens"),
+            "total_credit": _os.get("total_credit"),
+            "total_errors": _os.get("total_errors"),
+            "credit_only_count": _ow.get("count") if _ow else None,
+            "credit_only_pct": _ow.get("pct") if _ow else None,
+        }
+    except Exception:
+        _prev = None
+out["report_meta"] = {
+    "archive": archive_stat,
+    "prev": _prev,
+}
 
 print("[4/4] 写出 usage-status.json / usage-status.js ...", flush=True)
 with open(OUT_JSON, "w", encoding="utf-8") as f:

@@ -10,15 +10,16 @@
 
 看板只读本地文件，有三个数据源：
 
-| 数据源  | 路径（默认 `~/.workbuddy/`）             | 提供什么                                 |
-| ---- | ---------------------------------- | ------------------------------------ |
-| 会话库  | `workbuddy.db`                     | 会话标题/状态/模型；会话级 credit 账本，用于本地无明细时的回退 |
-| 调用轨迹 | `traces/`                          | 每次请求的时长、token 拆分、思考用时、模型、工具调用数、错误数   |
-| 会话文件 | `projects/<工作区>/<sessionId>.jsonl` | 用户提问摘要 `<user_query>`                |
+| 数据源  | 路径（默认 `~/.workbuddy/`）             | 提供什么                                         |
+| ---- | ---------------------------------- | -------------------------------------------- |
+| 会话库  | `workbuddy.db`                     | 会话标题/状态/模型；会话级 credit 账本，用于本地无明细时的回退         |
+| 调用轨迹 | `traces/`                          | 每次请求的时长、token 拆分、思考用时、模型、工具调用数、错误数           |
+| 会话文件 | `projects/<工作区>/<sessionId>.jsonl` | 每次模型调用的 token 与 credit、用户提问摘要 `<user_query>` |
 
 三个口径的相互关系：
 
-- Token / 思考用时 / 错误 / 工具调用：来自 `traces/`，按"一次请求"逐条统计。
+- Token：以 `projects/*/*.jsonl` 里每一次模型调用的 `providerData.rawUsage.total_tokens` 为准，按调用时间归日累加。会话文件记录当日全部模型调用，是当日 token 的完整来源；`traces/` 只是其中的子集，当日存在会话文件明细时不再使用 trace 的 token 值，避免同一批调用被统计两次。当日没有会话文件明细时，token 取该日 trace 的 `totalTokens`。
+- 思考用时 / 错误 / 工具调用：只来自 `traces/`，按"一次请求"逐条统计。
 - Credit（积分）：来自 `projects/*/*.jsonl` 里**每一次模型调用**的 `providerData.rawUsage.credit`，带该次调用的时间戳，按调用时间归日。`workbuddy.db` 的 `session_usage.credit_json` 只作为本地无明细会话的兜底来源。
 
 ---
@@ -29,19 +30,19 @@
 
 每条 trace 对应一次请求。
 
-- Token 总量 `tokens` = trace 顶层 `totalTokens`。
-- 输入 / 输出 / 缓存 token = `modelInfo.totalInputTokens` / `totalOutputTokens` / `totalCachedTokens`。
+- Token 总量 `tokens` = 该日会话文件每一次模型调用的 `rawUsage.total_tokens` 之和。会话文件没有该日明细时，取该日 trace 顶层 `totalTokens`。
+- 输入 / 输出 / 缓存 token：会话文件口径为 `prompt_tokens - prompt_cache_hit_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`；trace 口径为 `modelInfo.totalInputTokens` / `totalOutputTokens` / `totalCachedTokens`。
 - 思考用时 `thinking_sec` = 该 trace 里所有 `type=generation`（模型推理）的 span 时长之和，毫秒转秒；工具调用（tool/mcp/function）时长不计入，它是"模型推理/思考"的代理指标。
 - 工具调用次数 `calls` = `modelInfo.callCount`。
 - 错误数 `errors` = trace 里 `status=error` 或带 `error` 字段的 span 数量，按 span 级统计，一次请求可能多个 span 报错。
-- 模型名 `model` = `modelInfo.models` 拼接；无则记 `unknown`。
+- 模型名 `model`：会话文件口径取 `providerData.model`；trace 口径取 `modelInfo.models` 拼接，无则记 `unknown`。
 - 会话归属 `session_id` = trace 的 `sessionId`。统计仅计入有实际 token 消耗的 trace；无 token 的工作流记账记录不进入用量基数。在有效 trace 上，`sessionId` 与 `workbuddy.db` 的 `sessions` 表 100% 对应，所有真实用量都能精确归到某个会话。
 
 ### 2.2 聚合口径
 
 - 按天：以请求 `startedAt` 转本地时区的日期（`%Y-%m-%d`）分组。
 - 按模型：以 trace 的 `model` 字段聚合。
-- 按会话：以 `session_id` 聚合；会话标题/状态/模型取自 `sessions` 表（`custom_title` 优先于 `title`）。会话集合包含三类：本次扫描到的 trace 所属会话、从归档恢复的已清理 trace 所属会话、只有逐次明细而没有 trace 的会话。后两类补齐后，看板顶部按会话累加的用量合计才与总量字段一致；其中第三类只有 credit，请求数与 token 均为 0。
+- 按会话：以 `session_id` 聚合；会话标题/状态/模型取自 `sessions` 表（`custom_title` 优先于 `title`）。会话集合包含三类：本次扫描到的 trace 所属会话、从归档恢复的已清理 trace 所属会话、只有逐次明细而没有 trace 的会话。后两类补齐后，看板顶部按会话累加的用量合计才与总量字段一致；其中第三类的请求数为 0，token 由会话文件逐次明细补入。
 - Credit **按调用归日**：每一次模型调用的 `providerData.rawUsage.credit` 带该次调用的时间戳，归入当日；`by_day[d].pc` 为真表示该日 credit 来自逐次实测。本地没有对话文件可解析的历史会话，其 credit 无法归日，单列提示。
 
 ---
@@ -51,7 +52,7 @@
 | KPI       | 计算方式                          |
 | --------- | ----------------------------- |
 | 总请求数      | `traces` 文件总数                 |
-| 总 Token   | 所有请求 `tokens` 之和              |
+| 总 Token   | 逐日 `tokens` 之和，含会话文件补入的日期     |
 | 思考用时      | 所有请求 `thinking_sec` 之和，换算成小时  |
 | 平均效率      | `总输出 token / 总思考秒数`，单位 tok/s  |
 | Credit 消耗 | 每日 credit 之和，每日值来自逐次实测，见 §4.1 |
@@ -65,7 +66,7 @@
 
 - 积分来自本地逐次明细，可再按模型拆分。
 - 补入规则：只在本地没有逐次明细的日期上，才用 `--credit-xlsx` 提供的用量导出值补入。命令行加此参数时看板徽标显示「逐次实测 + xlsx 补充」，不加时显示「逐次实测」。
-- 两种特殊情况会以提示条报出：① 本地无对话文件的历史会话，其 credit 无法归日；② 只有积分、没有 token 的日期，这些天积分正确、但 token 缺失。
+- 一种特殊情况会以提示条报出：本地无对话文件的历史会话，其 credit 无法归日。
 
 ### 4.2 每日思考用时（小时）
 
@@ -108,8 +109,6 @@
 - 跨度 > 730 天 → **按月**，按 YYYY-MM 聚合
 
 Token 消耗图与积分消耗图**不参与自动切换**，始终按日描点：每个点是当天真实值，横轴每七天标一个刻度，只在周一处出标签与竖线。
-
-
 
 ### 4.9 错误分类统计
 
@@ -250,8 +249,7 @@ CSV 把 14 个结构不同的分区写进一个文件，且文件首行不是表
 2. 用量统计以「有效 trace」为基数，有效 trace = 有实际 token 消耗的 trace，在有效 trace 上，`sessionId` 与 `sessions` 表 100% 对应。
 3. 思考用时是代理指标，不含工具调用与等待。
 4. 错误率按 span 级统计，一次请求多个 span 报错会重复计入。
-5. 每日 credit 与每日 token 的覆盖范围不同：credit 会长期保存，token数据只保留30天，因此会存在「只有积分、没有 token」的日期，看板提示条会列出这些日期。
-6. 
+5. 每日 credit 与每日 token 同一来源：两者都来自会话文件里每一次模型调用，按调用时间归日，长期可用；trace 只用于该日无会话文件明细时的 token 回退，以及思考用时、错误、工具调用等请求级指标。
 
 ---
 
@@ -262,9 +260,11 @@ CSV 把 14 个结构不同的分区写进一个文件，且文件首行不是表
 - `usage-status.json`：原始聚合数据，供调试与二次处理。
 - `usage-status.js`：`window.USAGE_STATUS = {...}`，供 HTML 直接 `<script>` 引入。
 - `workbuddy-usage-status-dashboard-<时间戳>.html`：离线看板，文件名带生成时间戳，每次生成独立文件，便于保留多份对比。
+- `workbuddy-usage-status-dashboard-<时间戳>.md`：与看板同名的纯文本说明，内容为八段数据总结，供参考与记录。
+- `chart.umd.min.js`：图表引擎，由抽取器从 skill 包复制到输出目录，需与 HTML 同目录存放。
 - `usage-full-<时间戳>.csv`：全量数据 CSV。
 - `usage-full-<时间戳>.xlsx`：全量数据 xlsx。
-- 上述数据文件均含**会话标题与用户提问原文摘要**，提问最长 300 字，看板内展示默认脱敏。分享或提交前请先检查敏感性。
+- 上述数据文件与同名 `.md` 均含**会话标题与用户提问原文摘要**，提问最长 300 字，看板内展示默认脱敏。分享或提交前请先检查敏感性。
 
 运行：`python usage_extractor.py [--out 目录] [--home ~/.workbuddy]`
 

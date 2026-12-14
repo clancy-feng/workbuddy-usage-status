@@ -1,11 +1,11 @@
 > **Skill Overview**
-> 
+>
 > WorkBuddy Usage Status turns WorkBuddy's own local usage data into an offline dashboard — token spend, thinking time, thinking efficiency, model distribution, error count, and credit consumption. It ranks model cost-performance and shows per-model rates so you can pick the cheapest model, and supports a date-range filter so you can zoom into any period. All model-share charts are limited to the top 10 models with the rest grouped as "Other". All data stays on your machine under `~/.workbuddy/`; **default zero network, no external APIs**. The generated dashboard is one HTML file plus a local Chart.js copy written into the same folder, so it renders offline with zero dependencies.
-> 
+>
 > **What it does**: Offline dashboard for WorkBuddy's local usage data — token / credit consumption, thinking efficiency, model distribution & cost-performance, date-range filtering, error monitoring, and usage-spike analysis.
-> 
+>
 > **Recent updates**:
-> 
+>
 > - **Per-call credit** — credit now comes from every model call logged in local session files, attributed to the day the call happened. No more "all credit on the session's first day".
 > - **Model cost & rates** — one table, two groups of columns: cost reality shows calls, tokens, credit, and credit per million tokens; rate structure shows non-cached input, cached input, and output unit prices, plus off-peak discount. Both are back-calculated from local per-call detail.
 > - **Costliest single prompts** — the 20 priciest prompts by credit, with concentration stats, so you can find the few calls that actually cost money.
@@ -13,40 +13,37 @@
 > - **Full-dataset CSV and xlsx on every run** — timestamped `usage-full-<timestamp>.csv` and `usage-full-<timestamp>.xlsx` are written next to the dashboard. The CSV carries all 14 sections in a single file; the xlsx puts each section in its own worksheet. Headers and section names follow your OS language.
 > - **Auto-archiving against WorkBuddy's 30-day trace cleanup** — every run merges live traces with a local archive, so history keeps accumulating; a dashboard banner reminds you to run at least once every 30 days. An optional `--seed <old snapshot>` imports an older snapshot's daily totals.
 > - **Drill-down** — top-10 sessions expand into per-turn tables with an optional masked prompt column; usage-peak cards expand into that day's session table and model Top 5.
-> 
+>
 > **How to install**
-> 
+>
 > ```
 > clawhub install workbuddy-usage-status
 > ```
-> 
+>
 > **How to use**
-> 
+>
 > - **Chat trigger:** Describe what you want in plain English or Chinese. This skill applies when you ask to view, generate, or export **your own** WorkBuddy usage status / stats / activity dashboard. Examples:
->   
+>
 >   "generate a WorkBuddy usage dashboard" · "view my recent WorkBuddy usage status" · "show token / credit consumption and model distribution" · "which model is the most cost-effective" · "filter usage by date range" · "which day had the highest usage"
->   
+>
 >   Scope is limited to WorkBuddy's own local usage data.
->   
+>
 >   **Not triggered:** This skill does **not** apply when you want usage/stats of *other products* such as Cursor, VS Code, Trae, or Claude; when you only say "export my data / make me a chart / build a dashboard" without specifying *WorkBuddy's local usage*; or when you want a generic visualization/report from arbitrary datasets.
-> 
 > - **CLI:**
->   
 >   ```
 >   python3 scripts/usage_extractor.py
 >   ```
->   
 >   Options: `--out ./report`, `--home /other/.workbuddy`, `--credit-xlsx <file>`, `--seed <old snapshot>`, `--no-archive`. Python 3.10+, standard library only. Windows users please replace `python3` with `python`.
-> 
+>
 > ⭐ If this dashboard helped you see your WorkBuddy usage clearly, please give it a Star to support independent development: [github.com/clancy-feng/workbuddy-usage-status](https://github.com/clancy-feng/workbuddy-usage-status)
-> 
+>
 > The full Chinese documentation is preserved below.
 
 ---
 
 > **语言说明**：本文档英文概览在上，中文正文在下，二者是同一份说明的双语呈现；技能的触发描述另见 `SKILL.md` 的 `description`。
 
-----
+---
 
 ## 💖 支持这个项目
 
@@ -62,9 +59,9 @@
 
 🏆 SkillHub TRACE 评分 4.7/5.0 · ClawHub 搜索 "WorkBuddy" 排名第一
 
-----
+---
 
-把 WorkBuddy 自己的本地使用数据，变成一份离线可查的 Dashboard。
+把 WorkBuddy 自己的本地使用数据，变成一套离线可查的 Dashboard和报告文件。
 
 可以看到：token 消耗、思考用时、思考效率、模型分布、错误数、积分消耗、模型费率、单次提问成本。
 
@@ -79,7 +76,7 @@
 - 离线运行：Chart.js 随 Skill 安装附带。
 - 缓存命中率面板：整体与按模型命中率趋势，看清"谁在帮你省钱"。
 - 三级细节显示：从 Top10 会话点「查看」，轮次表含时间 / 模型 / 状态 / Token / 输入 / 缓存命中 / 调用数 / 工具数 / 思考时长 / 错误；提问列默认隐藏，勾选「显示提问」展开；每轮再点「明细」显示事件摘要。
-- 全量数据双格式同步生成：每次运行自动产出 `usage-full-<时间戳>.csv` 与 `usage-full-<时间戳>.xlsx`，含逐笔调用明细与提问原文，分享前请先检查。
+- 随看板展示的数据与说明：除 HTML 看板外，每次运行还生成与看板同名的 `.md` 说明文件，以及 `usage-status.json`、`usage-status.js`、`usage-full-<时间戳>.csv`、`usage-full-<时间戳>.xlsx` 四个数据文件，说明随看板一起展示给用户，便于参考及记录，文件中含逐笔调用明细与提问原文，分享前请先检查。。
 - 自动归档合并：每次运行自动把历史运行数据并入本地归档 `~/.workbuddy/usage-archive/`，可用`--no-archive` 关闭。归档含三个文件：逐请求事实（时间、token 拆分、模型、错误文本，不含提问原文与 credit）、会话汇总（会话标题与 credit）、每日总量（纯数字）。
 - 只读无侵入：以只读模式访问 WorkBuddy 数据，不影响正在运行的程序。
 - 跨平台兼容：支持 Windows/macOS/Linux，Python 3.10+ 即可运行。
@@ -92,6 +89,7 @@
 - 哪个会话、哪个模型消耗最大？模型效率怎么样？
 - 哪天用量飙升？错误集中在哪些会话/模型？
 - 用作"使用监督 / 用量控制"的量化依据。
+- 数据文件可用于二次处理和长程统计。
 
 ---
 
@@ -154,18 +152,19 @@ Windows 用户请将上述命令中的 `python3` 替换为 `python`。
 
 > ⚠ **重要提示：30 天缓存期**WorkBuddy 对本机 traces 只保留 **30 天**。本 skill 每次运行自动归档累积历史（`~/.workbuddy/usage-archive/`），看板始终是全量视图——**但归档只在运行时发生**：请至少每 30 天运行一次（建议配置每日定时自动化）；断档超 30 天期间的 trace 无法追溯，首次运行只能看到最近 30 天。
 
-脚本在「输出目录」，即你运行命令时所在目录或 `--out` 指定的目录，生成 6 个文件：
+脚本在「输出目录」，即你运行命令时所在目录或 `--out` 指定的目录，生成 7 个文件：
 
 | 文件                                            | 说明                                        |
 | --------------------------------------------- | ----------------------------------------- |
 | `workbuddy-usage-status-dashboard-<时间戳>.html` | 生成的报告文件，文件名带生成时间戳，每次生成独立文件，可保留多份对比        |
+| `workbuddy-usage-status-dashboard-<时间戳>.md`   | 与看板同名的纯文本说明，内容为八段数据总结，供参考与记录              |
 | `usage-status.json`                           | 聚合后的原始数据，可二次处理                            |
 | `usage-status.js`                             | `window.USAGE_STATUS = {...}`，备用          |
 | `chart.umd.min.js`                            | 图表引擎文件，由脚本自动复制到输出目录，需与 HTML 同目录存放         |
 | `usage-full-<时间戳>.csv`                        | 全量数据 CSV，14 个分区写在同一个文件里，含模型费率全部阶段、单次提问集中度 |
 | `usage-full-<时间戳>.xlsx`                       | 全量数据 xlsx，与 CSV 同源，14 个分区对应 14 个工作表，首行冻结  |
 
-> ⚠ **产物敏感性提醒**：`usage-status.json` / `usage-status.js` / dashboard HTML / 全量 CSV 与 xlsx 中均含**会话标题与用户提问原文摘要**，提问最长 300 字，看板内展示默认脱敏，数据文件内为原文截断。分享或提交到仓库前请先检查敏感性。
+> ⚠ **产物敏感性提醒**：`usage-status.json` / `usage-status.js` / dashboard HTML / 同名 `.md` 说明 / 全量 CSV 与 xlsx 中均含**会话标题与用户提问原文摘要**，提问最长 300 字，看板内展示默认脱敏，数据文件与 `.md` 内为原文截断。分享或提交到仓库前请先检查敏感性。
 
 打开最新生成的 `workbuddy-usage-status-dashboard-*.html` 即可看到：KPI 卡 + 积分消耗图 + 思考用时图 + 各模型 Token 占比 + 模型效率 + 效率散点 + Top 10 Token消耗会话表 + 每日错误 + 模型成本与费率表 + 单次提问成本榜。Token 消耗图与积分消耗图固定按日描点，横轴每七天标一个刻度；思考用时、错误数两张时序图的横轴会按所选日期范围的跨度自动在「日 / 周 / 月」之间切换，≤120 天按日，120–730 天按周，>730 天按月。日期选择在修改起止日期后看板立即刷新。
 
@@ -203,6 +202,7 @@ python3 scripts/usage_extractor.py --out ./report
 
 ---
 
+
 ## 5. 指标来源及算法
 
 每个指标的具体算法见 DATA-GUIDE.md。
@@ -234,9 +234,9 @@ python3 scripts/usage_extractor.py --out ./report
 
 A：本看板只读取 `~/.workbuddy` 下的本地数据文件，与 WorkBuddy 自身统计口径可能不同——本工具只统计「有 token 消耗的请求」，排除零用量的工作流记账噪声。以本看板口径为准，详见 DATA-GUIDE.md。
 
-**Q：为什么某天的积分特别高？为什么某天有积分却没有 token？**
+**Q：为什么某天的积分特别高？**
 
-A：积分按每一次模型调用真正发生的时间归日，所以某天高就是那天确实扣了这么多。若某天有积分数值却没有 token，是因为积分明细存在本地会话文件里，而请求级 token 明细放在 traces 目录、已被 WorkBuddy 的 30 天清理机制删除。这类日期会在看板提示条里明确列出，属于正常现象，不是数据出错。详见 `DATA-GUIDE.md` §4.1。
+A：积分按每一次模型调用真正发生的时间归日，所以某天高就是那天确实扣了这么多。积分与 token 都来自本地会话文件里每一次模型调用的逐次明细，按调用时间归日，同一日期两项指标都取得到值。详见 `DATA-GUIDE.md` §4.1。
 
 **Q：跑完脚本数字很少，怀疑报告不完整？**
 
@@ -274,7 +274,7 @@ A：用自然语言描述「查看 / 生成 WorkBuddy 使用状态」即可，�
 
 详细版本变更记录请查看 CHANGELOG.md。
 
-## 当前最新版本：v1.6.5（2026-11-11）
+## 当前最新版本：v1.7.0（2026-11-11）
 
 ## 👤 关于作者
 
